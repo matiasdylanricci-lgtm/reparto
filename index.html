@@ -54,6 +54,18 @@
   .tel { background:#e5e7eb; color:#111; }
   .ok { background:var(--verde); color:#fff; }
   .deshacer { background:#e5e7eb; color:#111; }
+  .fondo { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; justify-content:center; z-index:50; }
+  .hoja { background:#fff; width:100%; max-width:520px; border-radius:18px 18px 0 0; padding:18px 16px 26px; }
+  .hoja h3 { margin:0 0 4px; font-size:19px; }
+  .hoja .sub2 { color:var(--gris); margin-bottom:12px; overflow-wrap:anywhere; }
+  .hoja button { display:block; width:100%; padding:15px; margin-top:10px; border:0; border-radius:12px; font-size:18px; font-weight:700; }
+  .hoja .efe { background:var(--verde); color:#fff; }
+  .hoja .tra { background:var(--azul); color:#fff; }
+  .hoja .nop { background:#fde2e2; color:var(--rojo); }
+  .hoja .cancelar { background:#e5e7eb; color:#111; }
+  .hoja label { display:flex; gap:10px; align-items:center; margin-top:14px; font-size:16px; }
+  .hoja input[type=checkbox] { width:22px; height:22px; }
+  .cobrado { background:#fff; border-radius:12px; padding:8px 12px; margin-bottom:10px; font-weight:600; }
   h2 { font-size:16px; margin:18px 4px 8px; color:#374151; }
   .cargando { text-align:center; padding:40px 10px; color:var(--gris); }
   .vuelta { text-align:center; color:var(--gris); margin:8px 0 16px; }
@@ -101,6 +113,7 @@
   }
   var dia = 'hoy';
   var datos = null;
+  var porClave = {};
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -161,6 +174,11 @@
       '<div><b>' + faltan + '</b><span>faltan</span></div>' +
       '<div><b>' + d.totalHechas + '</b><span>hechas</span></div>' +
       '<div><b>' + plata(d.aCobrar) + '</b><span>a cobrar</span></div></div>';
+    var c = d.cobrado || {};
+    if (c.efectivo || c.transferencia || c.no_pago) {
+      h += '<div class="cobrado">Cobrado hoy: 💵 ' + plata(c.efectivo) + ' efectivo · 🏦 ' + plata(c.transferencia) + ' transferencia' +
+        (c.no_pago ? ' · ⚠️ ' + plata(c.no_pago) + ' sin pagar' : '') + '</div>';
+    }
 
     if (d.carga.llevar.length || d.carga.retirar.length) {
       h += '<details class="caja"><summary>📦 Qué cargar (' + d.carga.llevar.length + ' llevar · ' + d.carga.retirar.length + ' retirar)</summary>';
@@ -205,6 +223,7 @@
   }
 
   function tarjeta(p, num, proxima) {
+    porClave[p.clave] = p;
     var clases = 'card' + (proxima ? ' proxima' : '') + (p.hecho ? ' hecha' : '');
     var h = '<div class="' + clases + '">';
     h += '<div class="fila"><div class="num">' + esc(num) + '</div><div class="dir">' + esc(p.direccion) + '</div>' +
@@ -220,6 +239,9 @@
     if (p.yaPago) h += '<span class="chip pago">✔ ya pagó</span>';
     if (p.estadoUbicacion === 'dudosa') h += '<span class="chip alerta">⚠️ dirección dudosa</span>';
     if (p.incluidoAMano) h += '<span class="chip">agregada a mano</span>';
+    if (p.pago === 'efectivo') h += '<span class="chip pago">💵 pagó en efectivo</span>';
+    if (p.pago === 'transferencia') h += '<span class="chip pago">🏦 pagó por transferencia</span>';
+    if (p.pago === 'no_pago') h += '<span class="chip cobrar">⚠️ no pagó</span>';
     if (p.agregadoTarde) h += '<span class="chip">🕛 cargada después de las 12 · va al final</span>';
     h += '</div>';
     (p.incidentes || []).forEach(function (t) { h += '<div class="incid">' + esc(t) + '</div>'; });
@@ -242,10 +264,68 @@
       '<div class="acciones"><button class="tel" onclick="incluir(\'' + esc(p.clave) + '\')">➕ Sumar a la ruta</button></div></div>';
   }
 
+  function guardarHecho(clave, valor, pago) {
+    var params = { api: 'hecho', fecha: datos.fecha, clave: clave, valor: String(valor) };
+    if (pago) params.pago = pago;
+    pedir(params, function () { cargar(null); },
+      function (e) { alert('⛔ No se pudo guardar en la app: ' + e.message + '\nVolvé a tocar Hecho cuando tengas señal.'); cargar(null); });
+  }
+
   function marcar(clave, valor) {
-    pedir({ api: 'hecho', fecha: datos.fecha, clave: clave, valor: String(valor) },
-      function () { cargar(null); },
-      function (e) { alert('No se pudo guardar: ' + e.message); });
+    if (!valor) return guardarHecho(clave, false, null);   // Deshacer: directo
+    abrirHoja(porClave[clave]);
+  }
+
+  // ---- Confirmar entrega: forma de pago + aviso por WhatsApp ----
+  function avisarWhatsApp() {
+    try { return localStorage.getItem('reparto_wa') !== 'no'; } catch (e) { return true; }
+  }
+
+  function abrirHoja(p) {
+    var cobra = p.cobrar && !p.yaPago;
+    var h = '<div class="fondo" id="hoja" onclick="if(event.target===this)cerrarHoja()"><div class="hoja">' +
+      '<h3>✔ ¿Entregado?</h3><div class="sub2">' + esc(p.direccion) + '<br>' + esc(p.titulo) + '</div>';
+    hojaClave = p.clave;
+    if (cobra) {
+      h += '<div style="font-weight:700">¿Cómo pagó ' + plata(p.cobrar) + '?</div>' +
+        '<button class="efe" onclick="confirmar(\'efectivo\')">💵 Efectivo</button>' +
+        '<button class="tra" onclick="confirmar(\'transferencia\')">🏦 Transferencia</button>' +
+        '<button class="nop" onclick="confirmar(\'no_pago\')">⚠️ No pagó</button>';
+    } else {
+      h += '<button class="efe" onclick="confirmar(null)">✔ Sí, hecho</button>';
+    }
+    h += '<label><input type="checkbox" id="chkWa"' + (avisarWhatsApp() ? ' checked' : '') + '> Avisar al grupo por WhatsApp</label>' +
+      '<button class="cancelar" onclick="cerrarHoja()">Cancelar</button></div></div>';
+    document.body.insertAdjacentHTML('beforeend', h);
+  }
+
+  function cerrarHoja() {
+    var x = document.getElementById('hoja');
+    if (x) x.remove();
+  }
+
+  function mensajeWhatsApp(p, pago) {
+    var hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+    var m = '✅ Hecho: ' + p.direccion + '\n' + p.titulo;
+    if (pago === 'efectivo') m += '\n💵 Cobré ' + plata(p.cobrar) + ' en efectivo';
+    else if (pago === 'transferencia') m += '\n🏦 Pagó ' + plata(p.cobrar) + ' por transferencia';
+    else if (pago === 'no_pago') m += '\n⚠️ NO pagó (' + plata(p.cobrar) + ' pendiente)';
+    else if (p.yaPago) m += '\n✔ Ya estaba pago';
+    return m + '\n🕒 ' + hora;
+  }
+
+  var hojaClave = null;
+
+  function confirmar(pago) {
+    var clave = hojaClave;
+    var p = porClave[clave];
+    var chk = document.getElementById('chkWa');
+    var wa = chk ? chk.checked : true;
+    try { localStorage.setItem('reparto_wa', wa ? 'si' : 'no'); } catch (e) {}
+    cerrarHoja();
+    // WhatsApp se abre primero (tiene que ser en el mismo toque, si no el celular lo bloquea).
+    if (wa) window.open('https://wa.me/?text=' + encodeURIComponent(mensajeWhatsApp(p, pago)), '_blank');
+    guardarHecho(clave, true, pago);
   }
 
   function incluir(clave) {
