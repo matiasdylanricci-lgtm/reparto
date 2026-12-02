@@ -45,6 +45,7 @@
   .chip.cobrar { background:#fde2e2; color:var(--rojo); font-weight:700; font-size:15px; }
   .chip.pago { background:#dcfce7; color:var(--verde); }
   .chip.alerta { background:#fff3cd; }
+  .incid { background:#fde2e2; border-left:5px solid var(--rojo); padding:6px 10px; border-radius:8px; margin:6px 0; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
   .nota { white-space:pre-wrap; font-size:14px; color:#374151; background:#f9fafb; border-radius:8px; padding:8px; margin-top:6px; }
   .encontrada { font-size:13px; color:var(--gris); margin-top:4px; }
   .acciones { display:flex; gap:8px; margin-top:10px; }
@@ -173,6 +174,13 @@
         (d.linkRuta.cantidad < d.linkRuta.total ? ' (primeras ' + d.linkRuta.cantidad + ' de ' + d.linkRuta.total + ')' : '') + '</a>';
     }
 
+    if (d.incidentes && d.incidentes.length) {
+      h += '<details class="caja" open><summary>🚧 Cortes y accidentes en tu recorrido (' + d.incidentes.length + ')</summary><ul>' +
+        d.incidentes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
+    } else if (d.incidentesConsultados && d.ruta.length) {
+      h += '<div class="vuelta">✅ Sin cortes ni accidentes en tu recorrido (TomTom)</div>';
+    }
+
     if (d.ruta.length) {
       h += '<h2>Ruta sugerida</h2>';
       d.ruta.forEach(function (p, i) { h += tarjeta(p, i + 1, i === 0); });
@@ -212,7 +220,9 @@
     if (p.yaPago) h += '<span class="chip pago">✔ ya pagó</span>';
     if (p.estadoUbicacion === 'dudosa') h += '<span class="chip alerta">⚠️ dirección dudosa</span>';
     if (p.incluidoAMano) h += '<span class="chip">agregada a mano</span>';
+    if (p.agregadoTarde) h += '<span class="chip">🕛 cargada después de las 12 · va al final</span>';
     h += '</div>';
+    (p.incidentes || []).forEach(function (t) { h += '<div class="incid">' + esc(t) + '</div>'; });
     if (p.descripcion) h += '<div class="nota">' + esc(p.descripcion) + '</div>';
     if (p.encontrada) h += '<div class="encontrada">📍 Google la ubicó en: ' + esc(p.encontrada) + '</div>';
     h += '<div class="acciones">';
